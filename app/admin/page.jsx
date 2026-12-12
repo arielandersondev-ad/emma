@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { CategoryPhoto } from "../components/storefront";
 import { categories, findCategory, photoUrl } from "../lib/categories";
+import { maxPresentationAmount, maxStockQuantity, productAttributes } from "../lib/products";
 import { adminCatalogError, adminToken, productsIn, storefrontCategories, supabaseReady } from "../lib/supabase";
 import { saveCategory, saveProduct, signIn } from "./actions";
 import { ActionForm } from "./action-form";
@@ -13,6 +14,27 @@ function PhotoField({ label }) {
   return <label>{label}<input type="file" name="photo" accept="image/*" /></label>;
 }
 
+function ProductAttributeFields({ category, attributes }) {
+  return productAttributes[category].map(({ key, label, unit, type, maxLength }) => {
+    const name = `attribute_${key}`;
+    const value = attributes?.[key] ?? "";
+    const numeric = type === "integer" || type === "decimal";
+
+    return (
+      <label key={key}>
+        {unit ? `${label} (${unit})` : label}
+        {type === "multiline" ? (
+          <textarea name={name} rows={3} maxLength={maxLength} defaultValue={value} />
+        ) : numeric ? (
+          <input type="number" name={name} min={type === "integer" ? 1 : 0.01} max={maxPresentationAmount} step={type === "integer" ? 1 : 0.01} defaultValue={value} />
+        ) : (
+          <input name={name} type="text" maxLength={120} defaultValue={value} />
+        )}
+      </label>
+    );
+  });
+}
+
 function ProductForm({ category, product }) {
   return (
     <ActionForm action={saveProduct} resetAfterSave={!product}>
@@ -22,7 +44,14 @@ function ProductForm({ category, product }) {
       <label>Nombre<input type="text" name="name" required maxLength={120} defaultValue={product?.name} /></label>
       {product?.image_path && <img className="admin-photo" alt={product.name} src={photoUrl(product.image_path)} />}
       <PhotoField label={product?.image_path ? "Cambiar foto" : "Foto"} />
-      <label>Descripción<textarea name="description" rows={4} maxLength={2000} defaultValue={product?.description} /></label>
+      <div className="admin-product-fields">
+        <label>Unidades disponibles<input type="number" name="stock_quantity" min="0" max={maxStockQuantity} step="1" defaultValue={product?.stock_quantity ?? ""} /></label>
+        <label>Precio (Bs)<input type="text" inputMode="decimal" name="price_amount" maxLength={13} defaultValue={product?.price_amount ?? ""} /></label>
+      </div>
+      <div className="admin-product-fields">
+        <ProductAttributeFields category={category.id} attributes={product?.attributes} />
+      </div>
+      <label>Descripción y observaciones<textarea name="description" rows={5} maxLength={2000} defaultValue={product?.description} /></label>
       <div className="admin-actions">
         <button className="button secondary" name="visibility" value="draft">{product?.published ? "Pasar a borrador" : "Guardar borrador"}</button>
         <button className="button" name="visibility" value="published">{product?.published ? "Guardar cambios" : "Publicar"}</button>

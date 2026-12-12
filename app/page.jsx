@@ -1,12 +1,15 @@
 import Image from "next/image";
 import Link from "next/link";
 import { CategoryPhoto, StoreHeader } from "./components/storefront";
+import { WhatsAppLink } from "./components/whatsapp-link";
 import { storefrontCategories } from "./lib/supabase";
+import { catalogMessage, whatsappNumber } from "./lib/whatsapp";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const categories = await storefrontCategories();
+  const number = whatsappNumber();
 
   return (
     <>
@@ -17,7 +20,10 @@ export default async function Home() {
             <p className="eyebrow">Salud · Ropa · Perfumes</p>
             <h1 id="bienvenida">Bienestar y estilo <em>para cada día.</em></h1>
             <p>Encuentra productos para cuidarte, prendas que van contigo y fragancias para ti o para regalar.</p>
-            <a className="button" href="#colecciones">Explorar colecciones <span aria-hidden="true">↘</span></a>
+            <div className="hero-actions">
+              <a className="button" href="#colecciones">Explorar colecciones <span aria-hidden="true">↘</span></a>
+              <WhatsAppLink number={number} message={catalogMessage()} showNumber />
+            </div>
           </div>
           <div className="hero-photo">
             <Image

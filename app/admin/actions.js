@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { findCategory, maxPhotoSize, photoTypes } from "../lib/categories";
+import { maxPresentationAmount, maxPriceAmount, maxStockQuantity, productAttributes } from "../lib/products";
 import {
   isOwner, passwordSession, photoBucket, requireAdmin, revokeAuthSession, sessionCookie,
   storeAdminSession, supabaseFetch, supabaseJson, supabaseReady,
@@ -12,12 +13,39 @@ import {
 
 class FormError extends Error {}
 
-function field(data, name, maxLength) {
-  const value = data.get(name);
-  if (typeof value !== "string" || value.trim().length > maxLength) {
+function field(data, name, maxLength, multiline = false) {
+  const input = data.get(name);
+  const value = typeof input === "string" ? (multiline ? input.replace(/\r\n?/g, "\n") : input.trim()) : null;
+  if (value === null || value.length > maxLength) {
     throw new FormError("Revisa la longitud de los campos.");
   }
-  return value.trim();
+  return value;
+}
+
+function numberField(data, key, label, { integer = false, max, positive = false }) {
+  const input = data.get(key);
+  if (input == null || (typeof input === "string" && !input.trim())) return null;
+
+  const pattern = integer ? /^\d+$/ : /^\d+(?:[.,]\d{1,2})?$/;
+  const raw = typeof input === "string" ? input.trim() : "";
+  const value = Number(raw.replace(",", "."));
+  if (!pattern.test(raw) || value > max || (positive && value === 0)) {
+    throw new FormError(`Revisa el valor de «${label}». Usa ${integer ? "un número entero" : "un número con hasta dos decimales"}${positive ? " mayor que cero" : ""}.`);
+  }
+  return value;
+}
+
+function productAttributeValues(data, category) {
+  const attributes = {};
+  for (const { key, label, type, maxLength } of productAttributes[category]) {
+    const name = `attribute_${key}`;
+    if (!data.has(name)) continue;
+    const value = type === "integer" || type === "decimal"
+      ? numberField(data, name, label, { integer: type === "integer", max: maxPresentationAmount, positive: true })
+      : field(data, name, maxLength ?? 120).trim();
+    if (value != null && value !== "") attributes[key] = value;
+  }
+  return attributes;
 }
 
 export async function signIn(data) {
@@ -146,10 +174,16 @@ export async function saveProduct(data) {
     if (id && (typeof id !== "string" || !/^[0-9a-f-]{36}$/.test(id))) throw new FormError("Producto inválido.");
 
     const name = field(data, "name", 120);
-    const description = field(data, "description", 2000);
+    const description = field(data, "description", 2000, true);
     const published = data.get("visibility") === "published";
+    const stockQuantity = numberField(data, "stock_quantity", "Unidades disponibles", { integer: true, max: maxStockQuantity });
+    const priceAmount = numberField(data, "price_amount", "Precio en Bs", { max: maxPriceAmount });
+    const attributes = productAttributeValues(data, category.id);
     if (!name) throw new FormError("Escribe el nombre del producto.");
-    if (published && !description) throw new FormError("Escribe una descripción antes de publicar.");
+    if (published && stockQuantity === null) throw new FormError("Indica cuántas unidades quedan antes de publicar.");
+    if (published && !description.trim() && !Object.keys(attributes).length) {
+      throw new FormError("Escribe una descripción o agrega una característica antes de publicar.");
+    }
 
     const table = "/rest/v1/emma_products";
     const endpoint = id ? `${table}?id=eq.${id}&category_id=eq.${category.id}` : table;
@@ -160,7 +194,10 @@ export async function saveProduct(data) {
     }
     const image = await uploadPhoto(data, "productos", token);
     const target = previous ? `${endpoint}&updated_at=eq.${encodeURIComponent(previous.updated_at)}` : endpoint;
-    await saveRow(target, { token, previous, image, body: { name, description, category_id: category.id, published } });
+    await saveRow(target, {
+      token, previous, image,
+      body: { name, description, category_id: category.id, published, stock_quantity: stockQuantity, price_amount: priceAmount, attributes },
+    });
     refreshCatalog(category.id);
     return { message: published ? "Producto publicado en el catálogo." : "Producto guardado como borrador." };
   } catch (error) {
